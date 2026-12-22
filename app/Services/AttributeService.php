@@ -115,6 +115,9 @@ class AttributeService
         $attribute = $this->getAttribute();
         $keptIds = [];
 
+        // validated() can return rows out of order (it is built rule by rule), so sort by the submitted index.
+        ksort($values);
+
         foreach (array_values($values) as $position => $data) {
             $value = $attribute->values()->updateOrCreate(
                 ['id' => $data['id'] ?? null],

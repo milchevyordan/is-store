@@ -43,6 +43,9 @@ class ProductVariantService
         $existing = $product->variants()->get()->keyBy('id');
         $kept = collect();
 
+        // validated() can return rows out of order (it is built rule by rule), so sort by the submitted index.
+        ksort($variants);
+
         foreach (array_values($variants) as $position => $data) {
             $variant = isset($data['id']) ? $existing->get((int) $data['id']) : null;
             $variant ??= new ProductVariant(['product_id' => $product->id]);
