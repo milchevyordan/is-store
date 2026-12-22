@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Services\ChangeLogService;
 use App\Services\MultiSelectService;
 use App\Services\ProductService;
+use App\Services\ProductVariantService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -52,8 +53,7 @@ class ProductController extends Controller
     /**
      * Store a newly created resource in storage.
      *
-     * @param  StoreProductRequest $request
-     * @return RedirectResponse
+     * @param StoreProductRequest $request
      */
     public function store(StoreProductRequest $request): RedirectResponse
     {
@@ -86,15 +86,15 @@ class ProductController extends Controller
     /**
      * Show the form for editing the specified resource.
      *
-     * @param  Product  $product
-     * @return Response
+     * @param Product $product
      */
     public function edit(Product $product): Response
     {
-        $product->load(['changeLogsLimited', 'creator']);
+        $product->load(['changeLogsLimited', 'creator', 'variants.attributeValues:id,attribute_id,value']);
 
         return Inertia::render('products/Edit', [
             'product'    => $product,
+            'attributes' => fn () => (new ProductVariantService())->attributesForEditor(),
             'categories' => fn () => (new MultiSelectService(Category::query()))->dataForSelect(),
             'changeLogs' => Inertia::lazy(fn () => ChangeLogService::getChangeLogsDataTable($product)),
         ]);
@@ -103,9 +103,8 @@ class ProductController extends Controller
     /**
      * Update the specified resource in storage.
      *
-     * @param  UpdateProductRequest $request
-     * @param  Product              $product
-     * @return RedirectResponse
+     * @param UpdateProductRequest $request
+     * @param Product              $product
      */
     public function update(UpdateProductRequest $request, Product $product): RedirectResponse
     {
@@ -129,8 +128,7 @@ class ProductController extends Controller
     /**
      * Remove the specified resource from storage.
      *
-     * @param  Product          $product
-     * @return RedirectResponse
+     * @param Product $product
      */
     public function destroy(Product $product): RedirectResponse
     {

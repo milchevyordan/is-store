@@ -13,15 +13,11 @@ class ProductService
 {
     /**
      * Context model.
-     *
-     * @var Product
      */
     private Product $model;
 
     /**
      * Get the value of model.
-     *
-     * @return Product
      */
     public function getProduct(): Product
     {
@@ -31,8 +27,7 @@ class ProductService
     /**
      * Set the value of model.
      *
-     * @param  Product $model
-     * @return self
+     * @param Product $model
      */
     public function setProduct(Product $model): self
     {
@@ -51,8 +46,6 @@ class ProductService
 
     /**
      * Create a new ProductService instance.
-     *
-     * @return DataTable
      */
     public function getIndexMethodDatatable(): DataTable
     {
@@ -73,8 +66,7 @@ class ProductService
     /**
      * Create the quiz question.
      *
-     * @param  StoreProductRequest $request
-     * @return self
+     * @param StoreProductRequest $request
      */
     public function createProduct(StoreProductRequest $request): self
     {
@@ -86,6 +78,9 @@ class ProductService
 
         (new ImageService($request, $product))->storeImage();
 
+        // Every product has at least one variant; options can be added afterwards.
+        (new ProductVariantService())->createDefaultVariant($product);
+
         $this->setProduct($product);
 
         (new CacheService())->clearProductCache();
@@ -96,8 +91,7 @@ class ProductService
     /**
      * Update the quiz question.
      *
-     * @param  UpdateProductRequest $request
-     * @return self
+     * @param UpdateProductRequest $request
      */
     public function updateProduct(UpdateProductRequest $request): self
     {

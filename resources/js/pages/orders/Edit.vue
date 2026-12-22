@@ -354,7 +354,7 @@ const breadcrumbs: BreadcrumbItem[] = [
                                     v-for="orderProduct in order.products"
                                     :key="orderProduct.id"
                                     class="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4 shadow-sm"
-                                    :href="route('product', orderProduct.product?.slug)"
+                                    :href="route('product', { slug: orderProduct.product?.slug, variant: orderProduct.product_variant_id ?? undefined })"
                                 >
                                     <div class="flex items-center space-x-4">
                                         <img
@@ -366,6 +366,13 @@ const breadcrumbs: BreadcrumbItem[] = [
                                             <h3 class="text-sm font-medium text-gray-900">
                                                 {{ orderProduct.product?.title }}
                                             </h3>
+                                            <p
+                                                v-if="orderProduct.variant_label || orderProduct.sku"
+                                                class="text-xs text-gray-500"
+                                            >
+                                                {{ orderProduct.variant_label }}
+                                                <span v-if="orderProduct.sku">(SKU: {{ orderProduct.sku }})</span>
+                                            </p>
                                             <p class="text-sm text-gray-500">
                                                 {{ orderProduct.quantity }} × {{ orderProduct.price }} lv.
                                             </p>

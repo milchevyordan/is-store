@@ -6,16 +6,19 @@ namespace App\Models;
 
 use App\Traits\HasChangeLogs;
 use App\Traits\HasCreator;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\Sluggable\HasSlug;
 use Spatie\Sluggable\SlugOptions;
 
 class Product extends Model
 {
-    use HasCreator;
     use HasChangeLogs;
+    use HasCreator;
+    use HasFactory;
     use HasSlug;
     use SoftDeletes;
 
@@ -43,11 +46,17 @@ class Product extends Model
 
     /**
      * Return the category relation to the product.
-     *
-     * @return BelongsTo
      */
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    /**
+     * Return the variants of the product ordered by position.
+     */
+    public function variants(): HasMany
+    {
+        return $this->hasMany(ProductVariant::class)->orderBy('position')->orderBy('id');
     }
 }

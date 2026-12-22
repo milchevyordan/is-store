@@ -30,7 +30,7 @@ class UpdateProductRequest extends FormRequest
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('categories', 'title')->ignore($this->product->id),
+                Rule::unique('products', 'title')->ignore($this->product->id),
             ],
             'image'       => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:10240',
             'category_id' => 'nullable|exists:categories,id',

@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\AttributeController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ProductVariantController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -31,6 +33,8 @@ Route::middleware('auth')->name('admin.')->prefix('/admin')->group(function () {
     Route::resource('order', OrderController::class)->names('orders')->except(['create']);
     Route::resource('category', CategoryController::class)->names('categories')->except(['show']);
     Route::resource('product', ProductController::class)->names('products')->except(['show']);
+    Route::put('product/{product}/variants', [ProductVariantController::class, 'sync'])->name('products.variants.sync');
+    Route::resource('attribute', AttributeController::class)->names('attributes')->except(['show']);
 });
 
 require __DIR__ . '/settings.php';

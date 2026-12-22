@@ -6,94 +6,35 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\OrderProduct;
-use App\Models\Product;
+use App\Models\ProductVariant;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Validation\ValidationException;
 
+/**
+ * Cookie based cart. The cart is a map of variant id => ['quantity' => int].
+ * Prices and stock always come from the database, never from the cookie.
+ */
 class CartService
 {
-    protected $cookieName = 'cart';
+    /**
+     * Versioned name: the previous cart cookie was keyed by product id.
+     */
+    protected string $cookieName = 'cart_v2';
 
-    protected $cookieLifetime = 10080; // 7 days
+    protected int $cookieLifetime = 10080; // 7 days
 
     /**
      * Context cart.
-     */
-    private array $cart;
-
-    /**
-     * Context cart.
-     */
-    private Collection $cartItems;
-
-    /**
-     * Get the value of cart.
-     */
-    public function getCart(): array
-    {
-        if (! $this->cart) {
-            $this->setCart();
-        }
-
-        return $this->cart;
-    }
-
-    /**
-     * Get the value of the cart.
-     */
-    public function getCartItemsCount(): int
-    {
-        return array_sum(array_column($this->getCart(), 'quantity'));
-    }
-
-    /**
-     * Get the value of the cart.
-     */
-    public function getCartItems(): Collection
-    {
-        $this->setCartItems();
-
-        return $this->cartItems;
-    }
-
-    /**
-     * Set the value of cart.
      *
-     * @return self
+     * @var array<int, array{quantity: int}>
      */
-    public function setCartItems(): self
-    {
-        $this->cartItems = Product::whereIn('id', array_keys($this->getCart()))->with('category:id,title')->get();
-
-        return $this;
-    }
+    private array $cart = [];
 
     /**
-     * Calculate and return client and partner total price.
+     * Memoized purchasable variants that are in the cart.
      */
-    public function getCartTotalPrice(): float
-    {
-        $cart = $this->getCart();
-
-        $totalPrice = 0;
-        foreach ($this->getCartItems() as $cartItem) {
-            $totalPrice += $cartItem->price * $cart[$cartItem->id]['quantity'];
-        }
-
-        return $totalPrice;
-    }
-
-    /**
-     * Set the value of cart.
-     *
-     * @return self
-     */
-    public function setCart(): self
-    {
-        $this->cart = json_decode(Cookie::get($this->cookieName, '[]'), true);
-
-        return $this;
-    }
+    private ?Collection $cartItems = null;
 
     /**
      * Create a new CartService instance.
@@ -101,39 +42,149 @@ class CartService
     public function __construct()
     {
         $this->setCart();
-        $this->cartItems = new Collection();
     }
 
-    public function addProduct(array $validatedRequest): static
+    /**
+     * Read and sanitize the cart from the cookie.
+     */
+    public function setCart(): self
     {
-        $productId = $validatedRequest['product_id'];
+        $decoded = json_decode((string) Cookie::get($this->cookieName, '[]'), true);
 
-        $cart = $this->getCart();
+        $this->cart = [];
 
-        $cart[$productId] = [
-            'quantity' => ($cart[$productId]['quantity'] ?? 0) + 1,
-        ];
+        foreach (is_array($decoded) ? $decoded : [] as $variantId => $item) {
+            $quantity = (int) ($item['quantity'] ?? 0);
 
-        $this->setCartCookie($cart);
+            if ((int) $variantId > 0 && $quantity > 0) {
+                $this->cart[(int) $variantId] = ['quantity' => $quantity];
+            }
+        }
+
+        $this->cartItems = null;
 
         return $this;
     }
 
     /**
-     * Remove a product from the cart.
+     * Get the value of cart.
+     *
+     * @return array<int, array{quantity: int}>
+     */
+    public function getCart(): array
+    {
+        return $this->cart;
+    }
+
+    /**
+     * Get the number of items in the cart.
+     */
+    public function getCartItemsCount(): int
+    {
+        return array_sum(array_column($this->cart, 'quantity'));
+    }
+
+    /**
+     * Get the purchasable variants that are in the cart.
+     *
+     * @return Collection<int, ProductVariant>
+     */
+    public function getCartItems(): Collection
+    {
+        return $this->cartItems ??= ProductVariant::purchasable()
+            ->whereIn('id', array_keys($this->cart))
+            ->with(['product.category:id,title', 'attributeValues.attribute:id,name'])
+            ->get();
+    }
+
+    /**
+     * Calculate the total price of the cart.
+     */
+    public function getCartTotalPrice(): float
+    {
+        return round($this->getCartItems()->sum(
+            fn (ProductVariant $variant) => $variant->effectivePrice() * $this->cart[$variant->id]['quantity']
+        ), 2);
+    }
+
+    /**
+     * Add one unit of a variant to the cart.
+     *
+     * @param  array               $validatedRequest
+     * @throws ValidationException
+     */
+    public function addVariant(array $validatedRequest): static
+    {
+        $variantId = (int) $validatedRequest['variant_id'];
+        $variant = ProductVariant::purchasable()->find($variantId);
+
+        $quantity = ($this->cart[$variantId]['quantity'] ?? 0) + 1;
+
+        $this->ensureAvailable($variant, $quantity, 'variant_id');
+
+        $this->cart[$variantId] = ['quantity' => $quantity];
+        $this->persist();
+
+        return $this;
+    }
+
+    /**
+     * Set the quantity of a variant in the cart. Zero removes it.
+     *
+     * @param  array               $validatedRequest
+     * @throws ValidationException
+     */
+    public function changeQuantity(array $validatedRequest): static
+    {
+        $variantId = (int) $validatedRequest['variant_id'];
+        $quantity = (int) $validatedRequest['quantity'];
+
+        if (! isset($this->cart[$variantId])) {
+            throw ValidationException::withMessages(['variant_id' => 'This item is not in your cart.']);
+        }
+
+        if ($quantity === 0) {
+            return $this->removeVariant($validatedRequest);
+        }
+
+        $this->ensureAvailable(ProductVariant::purchasable()->find($variantId), $quantity, 'quantity');
+
+        $this->cart[$variantId] = ['quantity' => $quantity];
+        $this->persist();
+
+        return $this;
+    }
+
+    /**
+     * Remove a variant from the cart.
      *
      * @param array $validatedRequest
      */
-    public function removeProduct(array $validatedRequest): void
+    public function removeVariant(array $validatedRequest): static
     {
-        $productId = $validatedRequest['product_id'];
-        $cart = $this->getCart();
+        unset($this->cart[(int) $validatedRequest['variant_id']]);
+        $this->persist();
 
-        if (isset($cart[$productId])) {
-            unset($cart[$productId]);
+        return $this;
+    }
+
+    /**
+     * Drop items whose variant was deleted or deactivated since it was added.
+     */
+    public function pruneUnavailable(): static
+    {
+        $availableIds = $this->getCartItems()->pluck('id')->all();
+        $staleIds = array_diff(array_keys($this->cart), $availableIds);
+
+        if ($staleIds !== []) {
+            foreach ($staleIds as $id) {
+                unset($this->cart[$id]);
+            }
+
+            $this->persist();
         }
 
-        $this->setCartCookie($cart);
+        return $this;
     }
 
     /**
@@ -141,45 +192,92 @@ class CartService
      */
     public function clearCart(): void
     {
+        $this->cart = [];
+        $this->cartItems = null;
+
         Cookie::queue(Cookie::forget($this->cookieName));
     }
 
     /**
-     * Helper method to set the cookie.
+     * Save the order. Must run inside a database transaction: the variant rows are
+     * locked so that two concurrent checkouts cannot oversell the same stock.
      *
-     * @param array $cart
+     * @param  array               $validatedRequest
+     * @throws ValidationException
      */
-    public function setCartCookie(array $cart): void
+    public function saveOrder(array $validatedRequest): Order
     {
-        Cookie::queue($this->cookieName, json_encode($cart), $this->cookieLifetime);
-    }
+        if ($this->cart === []) {
+            throw ValidationException::withMessages(['cart' => 'Your cart is empty.']);
+        }
 
-    /**
-     * Save the order.
-     *
-     * @param  array $validatedRequest
-     * @return $this
-     */
-    public function saveOrder(array $validatedRequest): static
-    {
-        $cartService = new CartService();
+        $variants = ProductVariant::purchasable()
+            ->whereIn('id', array_keys($this->cart))
+            ->with(['product', 'attributeValues.attribute:id,name'])
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        foreach ($this->cart as $variantId => $item) {
+            $this->ensureAvailable($variants->get($variantId), $item['quantity'], 'cart');
+        }
 
         $order = new Order();
         $order->fill($validatedRequest);
-        $order->total_price = $cartService->getCartTotalPrice();
+        $order->total_price = round($variants->sum(
+            fn (ProductVariant $variant) => $variant->effectivePrice() * $this->cart[$variant->id]['quantity']
+        ), 2);
         $order->save();
 
-        $cartItems = $cartService->getCartItems();
-        foreach ($cartService->getCart() as $productId => $quantity) {
-            $product = $cartItems->where('id', $productId)->first();
+        foreach ($this->cart as $variantId => $item) {
+            $variant = $variants->get($variantId);
+
             $orderProduct = new OrderProduct();
             $orderProduct->order_id = $order->id;
-            $orderProduct->product_id = $productId;
-            $orderProduct->quantity = $quantity['quantity'];
-            $orderProduct->price = $product->price;
+            $orderProduct->product_id = $variant->product_id;
+            $orderProduct->product_variant_id = $variant->id;
+            $orderProduct->sku = $variant->sku;
+            $orderProduct->variant_label = $variant->label() ?: null;
+            $orderProduct->quantity = $item['quantity'];
+            $orderProduct->price = $variant->effectivePrice();
             $orderProduct->save();
+
+            $variant->decrement('stock', $item['quantity']);
         }
 
-        return $this;
+        (new CacheService())->clearProductCache();
+
+        return $order;
+    }
+
+    /**
+     * Throw a validation error if the variant cannot be bought in the given quantity.
+     *
+     * @param  ?ProductVariant     $variant
+     * @param  int                 $quantity
+     * @param  string              $errorKey
+     * @throws ValidationException
+     */
+    private function ensureAvailable(?ProductVariant $variant, int $quantity, string $errorKey): void
+    {
+        if (! $variant) {
+            throw ValidationException::withMessages([$errorKey => 'One of the products is no longer available.']);
+        }
+
+        if ($variant->stock < $quantity) {
+            $name = trim(($variant->product?->title ?? '') . ' ' . $variant->label());
+
+            throw ValidationException::withMessages([$errorKey => $variant->stock === 0 ? "{$name} is out of stock." : "Only {$variant->stock} of {$name} left in stock."]);
+        }
+    }
+
+    /**
+     * Write the cart to the cookie.
+     */
+    private function persist(): void
+    {
+        $this->cartItems = null;
+
+        Cookie::queue($this->cookieName, json_encode($this->cart, \JSON_FORCE_OBJECT), $this->cookieLifetime);
     }
 }

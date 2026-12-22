@@ -63,8 +63,65 @@ export interface Product {
     title: string;
     description: string;
     price: number;
+    variants?: ProductVariant[];
     change_logs?: ChangeLog[];
     change_logs_limited?: ChangeLog[];
+}
+
+/** Variant as stored (admin). */
+export interface ProductVariant {
+    id: number;
+    product_id: number;
+    sku: string;
+    price: number | string | null;
+    stock: number;
+    image: string | null;
+    is_active: boolean;
+    position: number;
+    attribute_values?: AttributeValue[];
+}
+
+/** Variant as shown on the storefront and in the cart (ProductVariantResource). */
+export interface StoreVariant {
+    id: number;
+    product_id: number;
+    sku: string;
+    price: number;
+    stock: number;
+    image: string | null;
+    label: string;
+    attribute_value_ids: number[];
+    product?: {
+        id: number;
+        title: string;
+        slug: string;
+        image: string | null;
+        category: { id: number; title: string } | null;
+    };
+}
+
+export interface ProductOption {
+    id: number;
+    name: string;
+    values: { id: number; value: string }[];
+}
+
+export interface Attribute {
+    id: number;
+    creator_id: number;
+    creator?: User;
+    name: string;
+    slug: string;
+    values?: AttributeValue[];
+    change_logs?: ChangeLog[];
+    change_logs_limited?: ChangeLog[];
+}
+
+export interface AttributeValue {
+    id: number;
+    attribute_id: number;
+    value: string;
+    position?: number;
 }
 
 export interface ProductForm extends Form, FormMethod {
@@ -107,9 +164,11 @@ interface ChangeLogsChange {
     new: string;
 }
 
-export interface CartForm {
-    product_id: number;
-}
+export type CartForm = {
+    variant_id: number | null;
+};
+
+export type Cart = Record<number, { quantity: number }>;
 
 export interface Order {
     id: number;
@@ -136,6 +195,9 @@ export interface OrderProduct {
     id: number;
     order_id: number;
     product_id: number;
+    product_variant_id: number | null;
+    sku: string | null;
+    variant_label: string | null;
     quantity: number;
     price: number;
     product?: Product;

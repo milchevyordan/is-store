@@ -2,13 +2,14 @@
 import InputError from '@/components/InputError.vue';
 import TextInput from '@/components/TextInput.vue';
 import GuestLayout from '@/layouts/GuestLayout.vue';
-import { OrderForm, Product } from '@/types';
+import { Cart, OrderForm, StoreVariant } from '@/types';
 import { TrashIcon } from '@heroicons/vue/20/solid';
 import { Head, Link, useForm } from '@inertiajs/vue3';
+import { ref, watch } from 'vue';
 
 const props = defineProps<{
-    cartItems: Product[];
-    cart: any;
+    cartItems: StoreVariant[];
+    cart: Cart;
     totalPrice: number;
 }>();
 
@@ -20,60 +21,55 @@ const form = useForm<OrderForm>({
     additional_requirements: null!,
 });
 
-const deleteForm = useForm<{
-    product_id: number;
-}>({
-    product_id: null!,
+const deleteForm = useForm<{ variant_id: number | null }>({
+    variant_id: null,
 });
 
-const quantityForm = useForm<any>({
-    ...props.cart,
+const quantityForm = useForm<{ variant_id: number | null; quantity: number }>({
+    variant_id: null,
+    quantity: 1,
 });
 
-const submit = async () => {
-    return new Promise<void>((resolve, reject) => {
-        form.post(route('cart.save'), {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                resolve();
-            },
-            onError: () => {
-                reject(new Error('Error, during update'));
-            },
-        });
+/** Local copy of the quantities, re-synced from the server after every request. */
+const quantities = ref<Record<number, number>>({});
+
+watch(
+    () => props.cart,
+    (cart) => {
+        quantities.value = Object.fromEntries(
+            Object.entries(cart).map(([id, item]) => [Number(id), item.quantity]),
+        );
+    },
+    { immediate: true, deep: true },
+);
+
+const submit = () => {
+    form.post(route('cart.save'), {
+        preserveScroll: true,
+        preserveState: true,
     });
 };
 
-const removeFromCart = async (productId: number) => {
-    deleteForm.product_id = productId;
-    return new Promise<void>((resolve, reject) => {
-        deleteForm.post(route('cart.remove'), {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                deleteForm.reset();
-                resolve();
-            },
-            onError: () => {
-                reject(new Error('Error during removal'));
-            },
-        });
+const removeFromCart = (variantId: number) => {
+    deleteForm.variant_id = variantId;
+    deleteForm.post(route('cart.remove'), {
+        preserveScroll: true,
+        preserveState: true,
+        onFinish: () => deleteForm.reset(),
     });
 };
 
-const handleQuantityChange = () => {
-    return new Promise<void>((resolve, reject) => {
-        quantityForm.post(route('cart.change-quantity'), {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                resolve();
-            },
-            onError: () => {
-                reject(new Error('Error during quantity change'));
-            },
-        });
+const handleQuantityChange = (variantId: number) => {
+    quantityForm.variant_id = variantId;
+    quantityForm.quantity = Number(quantities.value[variantId] ?? 0);
+
+    quantityForm.post(route('cart.change-quantity'), {
+        preserveScroll: true,
+        preserveState: true,
+        onError: () => {
+            // Restore the last valid quantity from the server.
+            quantities.value[variantId] = props.cart[variantId]?.quantity ?? 0;
+        },
     });
 };
 </script>
@@ -246,7 +242,7 @@ const handleQuantityChange = () => {
                                             <!-- Product image -->
                                             <img
                                                 :src="`/storage/${cartItem.image}`"
-                                                alt="alt"
+                                                :alt="cartItem.product?.title"
                                                 class="h-20 w-20 rounded-md object-cover"
                                             />
 
@@ -257,19 +253,25 @@ const handleQuantityChange = () => {
                                                     <div>
                                                         <h4 class="text-base font-medium text-gray-900">
                                                             <Link
-                                                                :href="route('product', cartItem.slug)"
+                                                                :href="route('product', { slug: cartItem.product?.slug, variant: cartItem.id })"
                                                                 class="hover:underline hover:text-indigo-600"
                                                             >
                                                                 <div>
-                                                                    {{ cartItem.title }}
+                                                                    {{ cartItem.product?.title }}
                                                                 </div>
-                                                                <div v-if="cartItem.category">
-                                                                    {{ cartItem.category.title }}
+                                                                <div
+                                                                    v-if="cartItem.label"
+                                                                    class="text-sm font-normal text-gray-600"
+                                                                >
+                                                                    {{ cartItem.label }}
+                                                                </div>
+                                                                <div v-if="cartItem.product?.category">
+                                                                    {{ cartItem.product.category.title }}
                                                                 </div>
                                                             </Link>
                                                         </h4>
                                                         <p class="text-sm text-gray-500">
-                                                            {{ cartItem.price }} lv. each
+                                                            {{ Number(cartItem.price).toFixed(2) }} lv. each
                                                         </p>
                                                     </div>
                                                     <button
@@ -286,27 +288,33 @@ const handleQuantityChange = () => {
                                                 <div class="mt-4 flex items-center justify-between gap-4">
                                                     <div class="flex items-center gap-2">
                                                         <label
-                                                            for="quantity"
+                                                            :for="`quantity-${cartItem.id}`"
                                                             class="text-sm text-gray-700"
                                                         >
                                                             Qty:
                                                         </label>
                                                         <TextInput
-                                                            id="quantity"
+                                                            :id="`quantity-${cartItem.id}`"
                                                             name="quantity"
                                                             type="number"
                                                             step="1"
                                                             min="0"
+                                                            :max="cartItem.stock"
                                                             class="w-20 rounded-md border border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
-                                                            v-model="quantityForm[cartItem.id].quantity"
-                                                            @change="handleQuantityChange"
+                                                            v-model="quantities[cartItem.id]"
+                                                            @change="handleQuantityChange(cartItem.id)"
                                                         />
                                                     </div>
 
                                                     <div class="text-sm font-semibold text-gray-900 whitespace-nowrap">
-                                                        {{ (quantityForm[cartItem.id].quantity * cartItem.price).toFixed(2) }} lv.
+                                                        {{ ((quantities[cartItem.id] ?? 0) * cartItem.price).toFixed(2) }} lv.
                                                     </div>
                                                 </div>
+                                                <InputError
+                                                    v-if="quantityForm.variant_id === cartItem.id"
+                                                    class="mt-2"
+                                                    :message="quantityForm.errors.quantity"
+                                                />
                                             </div>
                                         </li>
                                     </ul>
@@ -322,7 +330,7 @@ const handleQuantityChange = () => {
                                             <dd
                                                 class="text-base font-medium text-gray-900"
                                             >
-                                                {{ totalPrice }} lv.
+                                                {{ Number(totalPrice).toFixed(2) }} lv.
                                             </dd>
                                         </div>
                                     </dl>
@@ -330,6 +338,10 @@ const handleQuantityChange = () => {
                                     <div
                                         class="border-t border-gray-200 px-4 py-6 sm:px-6"
                                     >
+                                        <InputError
+                                            class="mb-3"
+                                            :message="(form.errors as Record<string, string>).cart"
+                                        />
                                         <button
                                             class="w-full rounded-md border border-transparent bg-cyan-500 px-4 py-3 text-base font-medium text-white shadow-sm hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-gray-50"
                                             :disabled="form.processing"

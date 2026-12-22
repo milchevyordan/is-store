@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Resources\ProductVariantResource;
+use App\Models\AttributeValue;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Repositories\ProductRepository;
 use App\Services\ProductFrontService;
 use Inertia\Inertia;
@@ -15,8 +18,6 @@ class HomeController extends Controller
 {
     /**
      * Show welcome page.
-     *
-     * @return Response
      */
     public function index(): Response
     {
@@ -27,8 +28,6 @@ class HomeController extends Controller
 
     /**
      * Show all the products in one page.
-     *
-     * @return Response
      */
     public function products(): Response
     {
@@ -42,15 +41,38 @@ class HomeController extends Controller
     }
 
     /**
-     * Show the specific product page.
+     * Show the specific product page with its purchasable variants.
      *
-     * @param           $slug
-     * @return Response
+     * @param string $slug
      */
-    public function product($slug): Response
+    public function product(string $slug): Response
     {
+        $product = Product::with('category')->where('slug', $slug)->firstOrFail();
+
+        $variants = $product->variants()
+            ->where('is_active', true)
+            ->with('attributeValues.attribute:id,name')
+            ->get()
+            ->each(fn (ProductVariant $variant) => $variant->setRelation('product', $product));
+
+        // Selectable options, e.g. [{id, name: "Size", values: [{id, value: "M"}]}]
+        $options = $variants
+            ->flatMap(fn (ProductVariant $variant) => $variant->attributeValues)
+            ->unique('id')
+            ->sortBy([['attribute.name', 'asc'], ['position', 'asc'], ['id', 'asc']])
+            ->groupBy('attribute_id')
+            ->map(fn ($values) => [
+                'id'     => $values->first()->attribute->id,
+                'name'   => $values->first()->attribute->name,
+                'values' => $values->map(fn (AttributeValue $value) => $value->only(['id', 'value']))->values(),
+            ])
+            ->values();
+
         return Inertia::render('Product', [
-            'product' => Product::with('category')->where('slug', $slug)->first(),
+            'product'           => $product,
+            'variants'          => ProductVariantResource::collection($variants)->resolve(),
+            'options'           => $options,
+            'selectedVariantId' => request()->integer('variant') ?: null,
         ]);
     }
 

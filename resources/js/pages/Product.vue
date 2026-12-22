@@ -1,34 +1,71 @@
 <script setup lang="ts">
+import InputError from '@/components/InputError.vue';
 import GuestLayout from '@/layouts/GuestLayout.vue';
-import { CartForm, Product } from '@/types';
+import { CartForm, Product, ProductOption, StoreVariant } from '@/types';
 import { Head, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 
 const props = defineProps<{
     product: Product;
+    variants: StoreVariant[];
+    options: ProductOption[];
+    selectedVariantId: number | null;
 }>();
 
+// Preselect the variant from ?variant=ID (cart links), otherwise the first one.
+const initialVariant =
+    props.variants.find((v) => v.id === props.selectedVariantId) ??
+    props.variants[0];
+
+// Selected value per option, e.g. { [sizeId]: mId, [colorId]: redId }
+const selection = ref<Record<number, number | undefined>>(
+    Object.fromEntries(
+        props.options.map((option) => [
+            option.id,
+            option.values.find((v) =>
+                initialVariant?.attribute_value_ids.includes(v.id),
+            )?.id,
+        ]),
+    ),
+);
+
+// The variant that has all selected values, or null if that combination doesn't exist.
+const selectedVariant = computed<StoreVariant | null>(
+    () =>
+        props.variants.find((variant) =>
+            props.options.every((option) =>
+                variant.attribute_value_ids.includes(selection.value[option.id]!),
+            ),
+        ) ?? null,
+);
+
+const displayPrice = computed(() =>
+    Number(selectedVariant.value?.price ?? props.product.price ?? 0).toFixed(2),
+);
+const displayImage = computed(
+    () => selectedVariant.value?.image ?? props.product.image,
+);
+const inStock = computed(() => (selectedVariant.value?.stock ?? 0) > 0);
+
 const form = useForm<CartForm>({
-    product_id: props.product.id,
+    variant_id: null,
 });
 
-const addToCart = async () => {
-    return new Promise<void>((resolve, reject) => {
-        form.post(route('cart.add'), {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                resolve();
-            },
-            onError: () => {
-                reject(new Error('Error, during update'));
-            },
-        });
+const addToCart = () => {
+    if (!selectedVariant.value || !inStock.value) {
+        return;
+    }
+
+    form.variant_id = selectedVariant.value.id;
+    form.post(route('cart.add'), {
+        preserveScroll: true,
+        preserveState: true,
     });
 };
 </script>
 
 <template>
-    <Head title="Product" />
+    <Head :title="product.title" />
 
     <GuestLayout>
         <div class="bg-white">
@@ -54,7 +91,50 @@ const addToCart = async () => {
                                     Price
                                 </h1>
                                 <span class="text-lg font-bold text-cyan-600">
-                                    {{ product.price }} lv.
+                                    {{ displayPrice }} lv.
+                                </span>
+                            </div>
+
+                            <fieldset
+                                v-for="option in options"
+                                :key="option.id"
+                                class="border-b pb-3"
+                            >
+                                <legend class="mb-2 text-sm font-medium uppercase tracking-wide text-gray-600">
+                                    {{ option.name }}
+                                </legend>
+
+                                <div class="flex flex-wrap gap-2">
+                                    <button
+                                        v-for="value in option.values"
+                                        :key="value.id"
+                                        type="button"
+                                        :aria-pressed="selection[option.id] === value.id"
+                                        class="min-w-12 rounded-md border px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                                        :class="
+                                            selection[option.id] === value.id
+                                                ? 'border-cyan-600 bg-cyan-600 text-white'
+                                                : 'border-gray-300 bg-white text-gray-900 hover:border-cyan-600'
+                                        "
+                                        @click="selection[option.id] = value.id"
+                                    >
+                                        {{ value.value }}
+                                    </button>
+                                </div>
+                            </fieldset>
+
+                            <div class="flex items-center justify-between border-b pb-2">
+                                <span class="text-gray-600 text-sm font-medium uppercase tracking-wide">Availability</span>
+                                <span
+                                    class="text-sm font-semibold"
+                                    :class="inStock ? 'text-green-700' : 'text-red-600'"
+                                >
+                                    <template v-if="!selectedVariant">Unavailable</template>
+                                    <template v-else-if="!inStock">Out of stock</template>
+                                    <template v-else-if="selectedVariant.stock <= 5">
+                                        Only {{ selectedVariant.stock }} left
+                                    </template>
+                                    <template v-else>In stock</template>
                                 </span>
                             </div>
                         </div>
@@ -68,8 +148,8 @@ const addToCart = async () => {
                                 class="grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-3 lg:gap-8"
                             >
                                 <img
-                                    :src="`/storage/${product.image}`"
-                                    alt="alt"
+                                    :src="`/storage/${displayImage}`"
+                                    :alt="product.title"
                                     class="rounded-lg lg:col-span-2 lg:row-span-2"
                                 />
                             </div>
@@ -77,11 +157,17 @@ const addToCart = async () => {
 
                         <div class="mt-8 lg:col-span-5">
                             <button
-                                class="mt-8 flex w-full items-center justify-center rounded-md border border-transparent bg-cyan-500 px-8 py-3 text-base font-medium text-white hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                                class="mt-8 flex w-full items-center justify-center rounded-md border border-transparent bg-cyan-500 px-8 py-3 text-base font-medium text-white hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-gray-300"
+                                :disabled="!selectedVariant || !inStock || form.processing"
                                 @click="addToCart"
                             >
-                                Add to cart
+                                {{ selectedVariant && !inStock ? 'Out of stock' : 'Add to cart' }}
                             </button>
+
+                            <InputError
+                                class="mt-2"
+                                :message="form.errors.variant_id"
+                            />
 
                             <!-- Product details -->
                             <div class="mt-10">

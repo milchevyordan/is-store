@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Requests\CartRequest;
+use App\Http\Requests\ChangeCartQuantityRequest;
 use App\Http\Requests\StoreOrderRequest;
+use App\Http\Resources\ProductVariantResource;
 use App\Services\CartService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -19,55 +21,50 @@ class CartController extends Controller
 {
     /**
      * Return the cart order page.
-     *
-     * @return Response
      */
     public function index(): Response
     {
-        $cartService = new CartService();
+        $cartService = (new CartService())->pruneUnavailable();
 
         return Inertia::render('Order', [
-            'cartItems'  => $cartService->getCartItems(),
-            'cart'       => $cartService->getCart(),
+            'cartItems'  => ProductVariantResource::collection($cartService->getCartItems())->resolve(),
+            'cart'       => (object) $cartService->getCart(),
             'totalPrice' => $cartService->getCartTotalPrice(),
         ]);
     }
 
     /**
-     * Add the product to cart.
+     * Add a product variant to the cart.
      *
-     * @param  CartRequest      $request
-     * @return RedirectResponse
+     * @param CartRequest $request
      */
     public function addProduct(CartRequest $request): RedirectResponse
     {
-        (new CartService())->addProduct($request->validated());
+        (new CartService())->addVariant($request->validated());
 
         return redirect()->route('cart.index');
     }
 
     /**
-     * Change the quantity of the product in cart.
+     * Change the quantity of a variant in the cart.
      *
-     * @param  Request          $request
-     * @return RedirectResponse
+     * @param ChangeCartQuantityRequest $request
      */
-    public function changeQuantity(Request $request): RedirectResponse
+    public function changeQuantity(ChangeCartQuantityRequest $request): RedirectResponse
     {
-        (new CartService())->setCartCookie($request->all());
+        (new CartService())->changeQuantity($request->validated());
 
         return redirect()->back();
     }
 
     /**
-     * Remove the product from cart.
+     * Remove a variant from the cart.
      *
-     * @param  CartRequest      $request
-     * @return RedirectResponse
+     * @param CartRequest $request
      */
     public function removeFromCart(CartRequest $request): RedirectResponse
     {
-        (new CartService())->removeProduct($request->validated());
+        (new CartService())->removeVariant($request->validated());
 
         return redirect()->route('cart.index');
     }
@@ -75,19 +72,23 @@ class CartController extends Controller
     /**
      * Save the order in a database.
      *
-     * @param  StoreOrderRequest $request
-     * @return RedirectResponse
+     * @param  StoreOrderRequest   $request
+     * @throws ValidationException
      */
     public function saveOrder(StoreOrderRequest $request): RedirectResponse
     {
+        $cartService = new CartService();
+
         DB::beginTransaction();
 
         try {
-            (new CartService())->saveOrder($request->validated())->clearCart();
+            $cartService->saveOrder($request->validated());
 
             DB::commit();
+        } catch (ValidationException $e) {
+            DB::rollBack();
 
-            return redirect()->route('home')->with('success', 'Order saved successfully!');
+            throw $e;
         } catch (Throwable $th) {
             DB::rollBack();
 
@@ -95,5 +96,9 @@ class CartController extends Controller
 
             return redirect()->back()->withErrors(['Error saving order.']);
         }
+
+        $cartService->clearCart();
+
+        return redirect()->route('home')->with('success', 'Order saved successfully!');
     }
 }

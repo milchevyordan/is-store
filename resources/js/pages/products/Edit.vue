@@ -6,7 +6,8 @@ import InputError from '@/components/InputError.vue';
 import InputLabel from '@/components/InputLabel.vue';
 import TextInput from '@/components/TextInput.vue';
 import { DataTable, Multiselect } from '@/DataTable/types';
-import { type BreadcrumbItem, Category, ChangeLog, Product, ProductForm } from '@/types';
+import { Attribute, type BreadcrumbItem, Category, ChangeLog, Product, ProductForm } from '@/types';
+import VariantsEditor from '@/components/Product/VariantsEditor.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ChangeLogs from '@/components/HTML/ChangeLogs.vue';
 import Creator from '@/components/Creator.vue';
@@ -18,6 +19,7 @@ const props = defineProps<{
     product: Product;
     changeLogs?: DataTable<ChangeLog>;
     categories: Multiselect<Category>;
+    attributes: Attribute[];
 }>();
 
 const form = useForm<ProductForm>({
@@ -186,6 +188,20 @@ const breadcrumbs: BreadcrumbItem[] = [
                                 :image="product.image"
                             />
                         </div>
+                    </div>
+                </div>
+
+                <div class="mt-6 bg-white shadow-sm sm:rounded-lg dark:bg-gray-800">
+                    <div class="p-6 text-gray-900 dark:text-gray-100">
+                        <h2 class="mb-4 text-xl font-semibold">Variants</h2>
+
+                        <VariantsEditor
+                            :product-id="product.id"
+                            :product-slug="product.slug"
+                            :product-price="product.price"
+                            :variants="product.variants ?? []"
+                            :attributes="attributes"
+                        />
                     </div>
                 </div>
 

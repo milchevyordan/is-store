@@ -12,8 +12,6 @@ class ProductRepository
 {
     /**
      * Get the latest 3 products for the homepage.
-     *
-     * @return mixed
      */
     public static function getOfferings(): mixed
     {
@@ -25,8 +23,7 @@ class ProductRepository
     /**
      * Get the products in all products page.
      *
-     * @param  int       $perPage
-     * @return Paginator
+     * @param int $perPage
      */
     public static function getPaginatedWithCategory(int $perPage = 6): Paginator
     {
@@ -42,6 +39,7 @@ class ProductRepository
     /**
      * Get paginated products by given category in query.
      *
+     * @param  int   $perPage
      * @return mixed
      */
     public static function getPaginatedByCategory(int $perPage = 6): Paginator

@@ -13,11 +13,17 @@ class OrderProduct extends Model
 
     /**
      * Return relation to product.
-     *
-     * @return BelongsTo
      */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
+    }
+
+    /**
+     * Return relation to the purchased variant.
+     */
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id')->withTrashed();
     }
 }

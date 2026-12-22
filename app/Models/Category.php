@@ -6,14 +6,16 @@ namespace App\Models;
 
 use App\Traits\HasChangeLogs;
 use App\Traits\HasCreator;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Spatie\Sluggable\HasSlug;
 use Spatie\Sluggable\SlugOptions;
 
 class Category extends Model
 {
-    use HasCreator;
     use HasChangeLogs;
+    use HasCreator;
+    use HasFactory;
     use HasSlug;
 
     /**

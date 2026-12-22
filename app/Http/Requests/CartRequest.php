@@ -6,6 +6,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CartRequest extends FormRequest
 {
@@ -25,7 +26,15 @@ class CartRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'product_id' => 'required|integer|exists:products,id',
+            'variant_id' => [
+                'required',
+                'integer',
+                // Removing must still work for a variant that was deleted after it was added.
+                Rule::when(
+                    $this->routeIs('cart.add'),
+                    [Rule::exists('product_variants', 'id')->whereNull('deleted_at')]
+                ),
+            ],
         ];
     }
 }

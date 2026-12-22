@@ -22,7 +22,5 @@ class DatabaseSeeder extends Seeder
             'email'    => 'test@example.com',
             'password' => Hash::make('123456789'),
         ]);
-        $this->call(CategoriesTableSeeder::class);
-        $this->call(ProductsTableSeeder::class);
     }
 }
