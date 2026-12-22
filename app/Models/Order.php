@@ -50,6 +50,6 @@ class Order extends Model
      */
     public function products(): HasMany
     {
-        return $this->hasMany(OrderProduct::class)->with('product');
+        return $this->hasMany(OrderProduct::class)->with(['product', 'variant']);
     }
 }

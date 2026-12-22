@@ -358,7 +358,7 @@ const breadcrumbs: BreadcrumbItem[] = [
                                 >
                                     <div class="flex items-center space-x-4">
                                         <img
-                                            :src="`/storage/${orderProduct.product?.image}`"
+                                            :src="`/storage/${orderProduct.variant?.image ?? orderProduct.product?.image}`"
                                             alt=""
                                             class="h-16 w-16 rounded object-cover"
                                         />

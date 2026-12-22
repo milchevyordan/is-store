@@ -201,4 +201,5 @@ export interface OrderProduct {
     quantity: number;
     price: number;
     product?: Product;
+    variant?: ProductVariant | null;
 }
