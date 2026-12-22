@@ -98,9 +98,9 @@ const addToCart = () => {
                             <fieldset
                                 v-for="option in options"
                                 :key="option.id"
-                                class="border-b pb-3"
+                                class="border-b pb-2"
                             >
-                                <legend class="mb-2 text-sm font-medium uppercase tracking-wide text-gray-600">
+                                <legend class="mb-2 text-sm font-medium uppercase tracking-wide text-gray-600 pb-2">
                                     {{ option.name }}
                                 </legend>
 

@@ -35,20 +35,10 @@ const toRow = (variant: ProductVariant): VariantRow => ({
     attribute_value_ids: (variant.attribute_values ?? []).map((v) => v.id),
 });
 
-// Value id -> "Size: M" and value id -> "M"
-const labels = computed(() => {
-    const full: Record<number, string> = {};
-    const short: Record<number, string> = {};
-
-    for (const attribute of props.attributes) {
-        for (const value of attribute.values ?? []) {
-            full[value.id] = `${attribute.name}: ${value.value}`;
-            short[value.id] = value.value;
-        }
-    }
-
-    return { full, short };
-});
+// Value id -> value name, e.g. 12 -> "M" (used to build SKUs).
+const valueNames = computed(() =>
+    Object.fromEntries(props.attributes.flatMap((a) => (a.values ?? []).map((v) => [v.id, v.value]))),
+);
 
 // Ids of the values this product comes in, starting with the ones the saved variants use.
 const selected = ref<number[]>([
@@ -70,8 +60,34 @@ const errors = computed(() => form.errors as Record<string, string | undefined>)
 
 const comboKey = (ids: number[]) => [...ids].sort((a, b) => a - b).join('-');
 
-const rowLabel = (row: VariantRow) =>
-    row.attribute_value_ids.map((id) => labels.value.full[id]).join(' / ') || 'Default';
+/** The value of an attribute this row has, or '' if none. */
+const valueOf = (row: VariantRow, attribute: Attribute) =>
+    attribute.values?.find((v) => row.attribute_value_ids.includes(v.id))?.id ?? '';
+
+/** Set (or clear) the row's value for one attribute. */
+const setValue = (row: VariantRow, attribute: Attribute, valueId: string) => {
+    const ofAttribute = (attribute.values ?? []).map((v) => v.id);
+    const others = row.attribute_value_ids.filter((id) => !ofAttribute.includes(id));
+
+    row.attribute_value_ids = valueId ? [...others, Number(valueId)] : others;
+};
+
+const addRow = () => {
+    form.variants.push({
+        id: null,
+        sku: '',
+        price: null,
+        stock: 0,
+        is_active: true,
+        image: null,
+        current_image: null,
+        attribute_value_ids: [],
+    });
+};
+
+const removeRow = (index: number) => {
+    form.variants.splice(index, 1);
+};
 
 /**
  * Rebuild the rows as every combination of the selected values, e.g. [S, M] x [Red] -> S/Red, M/Red.
@@ -94,7 +110,7 @@ const generate = () => {
         (ids) =>
             existing.get(comboKey(ids)) ?? {
                 id: null,
-                sku: [props.productSlug, ...ids.map((id) => labels.value.short[id])].join('-').toUpperCase(),
+                sku: [props.productSlug, ...ids.map((id) => valueNames.value[id])].join('-').toUpperCase(),
                 price: null,
                 stock: 0,
                 is_active: true,
@@ -174,17 +190,32 @@ const save = () => {
                             <th class="py-2 pr-3 font-medium">Stock *</th>
                             <th class="py-2 pr-3 font-medium">Active</th>
                             <th class="py-2 pr-3 font-medium">Image</th>
+                            <th class="py-2 font-medium"></th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr
                             v-for="(row, index) in form.variants"
-                            :key="row.id ?? `new-${comboKey(row.attribute_value_ids)}`"
+                            :key="row.id ?? `new-${index}`"
                             class="border-b border-gray-100 align-top dark:border-gray-700"
                         >
                             <td class="py-2 pr-3">
-                                {{ rowLabel(row) }}
-                                <span v-if="!row.id" class="ml-1 rounded bg-green-100 px-1.5 text-xs text-green-800">new</span>
+                                <div class="flex flex-col gap-1">
+                                    <select
+                                        v-for="attribute in attributes"
+                                        :key="attribute.id"
+                                        :value="valueOf(row, attribute)"
+                                        class="rounded-md border border-gray-300 px-2 py-1 dark:border-gray-700 dark:bg-gray-900"
+                                        @change="setValue(row, attribute, ($event.target as HTMLSelectElement).value)"
+                                    >
+                                        <option value="">{{ attribute.name }}: —</option>
+                                        <option v-for="value in attribute.values" :key="value.id" :value="value.id">
+                                            {{ attribute.name }}: {{ value.value }}
+                                        </option>
+                                    </select>
+                                    <span v-if="attributes.length === 0">Default</span>
+                                    <span v-if="!row.id" class="w-fit rounded bg-green-100 px-1.5 text-xs text-green-800">new</span>
+                                </div>
                                 <InputError :message="errors[`variants.${index}.attribute_value_ids`]" />
                             </td>
                             <td class="py-2 pr-3">
@@ -239,10 +270,28 @@ const save = () => {
                                 </div>
                                 <InputError :message="errors[`variants.${index}.image`]" />
                             </td>
+                            <td class="py-2">
+                                <button
+                                    type="button"
+                                    class="rounded-md border border-gray-300 px-2 py-1 text-red-600 dark:border-gray-700"
+                                    title="Remove variant"
+                                    @click="removeRow(index)"
+                                >
+                                    ✕
+                                </button>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
+
+            <button
+                type="button"
+                class="mt-3 rounded-md border border-gray-300 px-4 py-1.5 text-sm transition hover:bg-gray-50 active:scale-95 dark:border-gray-700 dark:hover:bg-gray-800"
+                @click="addRow"
+            >
+                + Add variant
+            </button>
 
             <InputError class="mt-2" :message="form.errors.variants" />
 
